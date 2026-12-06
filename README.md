@@ -147,3 +147,9 @@ Output: `build\Release\DMG-Converter.exe`
 ## Author
 
 2026 Jeff Molofee (NeHe)
+
+## License
+
+Licensed under the **GNU General Public License v3.0** (GPL-3.0). Free to use and change; if you share a modified version, you must share its source under the same license. See [LICENSE](LICENSE).
+
+© 2026 Jeff Molofee
