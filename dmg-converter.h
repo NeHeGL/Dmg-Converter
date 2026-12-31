@@ -20,6 +20,7 @@ static constexpr uint32_t BLOCK_COMMENT   = 0x7FFFFFFEu;
 static constexpr uint32_t BLOCK_TERM      = 0xFFFFFFFFu;
 static constexpr uint32_t BLOCK_BZIP2     = 0x80000006u;
 static constexpr uint32_t BLOCK_LZFSE    = 0x80000007u;
+static constexpr uint32_t BLOCK_LZMA      = 0x80000008u;
 static constexpr uint32_t BLOCK_ZERO      = 0x00000000u;
 static constexpr uint32_t BLOCK_ADC       = 0x80000004u;
 

@@ -12,6 +12,7 @@
 #include <memory>
 
 #include <miniz.h>          // zlib blocks
+#include <lzma.h>           // LZMA blocks
 #ifdef _WIN32
 #define NOMINMAX            // bzlib.h pulls in windows.h
 #endif
@@ -318,6 +319,11 @@ static void decodeBlock(uint32_t type, const std::vector<uint8_t>& in, std::vect
         unsigned int n = (unsigned int)out.size();
         ok = BZ2_bzBuffToBuffDecompress((char*)out.data(), &n, (char*)in.data(),
                                         (unsigned int)in.size(), 0, 0) == BZ_OK && n == out.size();
+    } else if (type == BLOCK_LZMA) {
+        uint64_t memory = 1ull << 30;
+        size_t used = 0, made = 0;
+        ok = lzma_stream_buffer_decode(&memory, 0, nullptr, in.data(), &used, in.size(),
+                                       out.data(), &made, out.size()) == LZMA_OK && made == out.size();
     } else if (type == BLOCK_LZFSE) {
         // One spare byte tells a full block from one that would not fit.
         std::vector<uint8_t> room(out.size() + 1);
@@ -367,7 +373,8 @@ void convertDmgToIso(const std::string& dmgPath,
         for (auto& r : t.runs) {
             if (r.type != BLOCK_ZERO && r.type != BLOCK_IGNORE && r.type != BLOCK_RAW &&
                 r.type != BLOCK_ZLIB && r.type != BLOCK_ADC && r.type != BLOCK_BZIP2 &&
-                r.type != BLOCK_LZFSE && r.type != BLOCK_TERM && r.type != BLOCK_COMMENT)
+                r.type != BLOCK_LZFSE && r.type != BLOCK_LZMA &&
+                r.type != BLOCK_TERM && r.type != BLOCK_COMMENT)
                 throw std::runtime_error("This DMG uses a compression that is not supported (block type "
                                          + hexType(r.type) + ")");
         }

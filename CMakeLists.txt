@@ -29,6 +29,15 @@ fetch(bzip2 https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
 fetch(lzfse https://github.com/lzfse/lzfse/archive/refs/tags/lzfse-1.0.tar.gz
       cf85f373f09e9177c0b21dbfbb427efaedc02d035d2aade65eb58a3cbf9ad267)
 
+# LZMA blocks (Firefox and others) need liblzma; its own build file makes the library.
+set(BUILD_SHARED_LIBS OFF)
+foreach(tool XZ_TOOL_XZ XZ_TOOL_XZDEC XZ_TOOL_LZMADEC XZ_TOOL_LZMAINFO XZ_TOOL_SCRIPTS XZ_DOC XZ_NLS)
+    set(${tool} OFF CACHE BOOL "")
+endforeach()
+FetchContent_Declare(xz URL https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
+    URL_HASH SHA256=7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789)
+FetchContent_MakeAvailable(xz)
+
 add_library(decoders STATIC
     ${miniz_SOURCE_DIR}/miniz.c
     ${bzip2_SOURCE_DIR}/blocksort.c ${bzip2_SOURCE_DIR}/bzlib.c ${bzip2_SOURCE_DIR}/compress.c
@@ -38,6 +47,9 @@ add_library(decoders STATIC
     ${lzfse_SOURCE_DIR}/src/lzfse_fse.c ${lzfse_SOURCE_DIR}/src/lzvn_decode_base.c)
 target_include_directories(decoders PUBLIC
     ${miniz_SOURCE_DIR} ${bzip2_SOURCE_DIR} ${lzfse_SOURCE_DIR}/src)
+target_link_libraries(decoders PUBLIC liblzma)
+target_include_directories(decoders PUBLIC ${xz_SOURCE_DIR}/src/liblzma/api)
+target_compile_definitions(decoders PUBLIC LZMA_API_STATIC)
 
 # ── The program ───────────────────────────────────────────────────────────────
 # Shared: the converter and the command line. Only the window differs.

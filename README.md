@@ -23,7 +23,7 @@ This works because the conversion preserves the original disk's GPT partition la
 
 ## Recent changes
 
-- **Fixed: most DMGs could not be converted correctly.** zlib blocks (the usual kind) failed, and ADC, bzip2 and LZFSE blocks gave a wrong image while reporting success. All are now decoded, and a DMG that cannot be decoded exactly stops with an error and leaves no image. Redo any image made with v1.x.
+- **Fixed: most DMGs could not be converted correctly.** zlib blocks (the usual kind) failed, and ADC, bzip2, LZFSE and LZMA blocks gave a wrong image while reporting success. All are now decoded, and a DMG that cannot be decoded exactly stops with an error and leaves no image. Redo any image made with v1.x.
 - **Linux and macOS** builds, with the same drag-and-drop window and command line.
 - **Fixed a critical bug** in the block-copy logic: partition data was being written at the wrong offset in the output file (missing each partition's base sector position), corrupting the GPT layout of every converted image. All conversions before this fix are unusable and should be redone.
 - **Removed the VirtualBox VMDK wrapper** (`-vm` flag / GUI auto-wrap). The tool now does one thing — DMG → raw `.img` — rather than also managing a second virtualization platform's disk format.
@@ -86,14 +86,14 @@ Modern macOS installer/recovery DMGs are **raw GPT-partitioned disk images** (AP
 
 ## Supported DMG features
 
-- Block types: **zlib**, **bzip2**, **LZFSE**, **ADC**, **raw** and zero-fill. **LZMA** is not supported: such a DMG stops with an error.
+- Block types: **zlib**, **bzip2**, **LZMA**, **LZFSE**, **ADC**, **raw** and zero-fill. Firefox's LZMA images are covered. A DMG with any other compression stops with an error.
 - Preserves the DMG's original GPT partition layout byte-for-byte, so the output boots the same way the source disk would
 
 ---
 
 ## Dependencies
 
-The program needs nothing installed. The first build downloads [miniz](https://github.com/richgel999/miniz), [bzip2](https://sourceware.org/bzip2/) and [lzfse](https://github.com/lzfse/lzfse) and builds them in; Linux and macOS also get [FLTK](https://www.fltk.org/) for the window. On Windows the MSVC runtime is statically linked.
+The program needs nothing installed. The first build downloads [miniz](https://github.com/richgel999/miniz), [bzip2](https://sourceware.org/bzip2/), [XZ Utils](https://tukaani.org/xz/) and [lzfse](https://github.com/lzfse/lzfse) and builds them in; Linux and macOS also get [FLTK](https://www.fltk.org/) for the window. On Windows the MSVC runtime is statically linked.
 
 ---
 
