@@ -2,7 +2,9 @@
 
 **2026 Jeff Molofee (NeHe)**
 
-Apple Disk Image (`.dmg`) to raw disk image (`.img`) converter for Windows — written in C++17 with no external dependencies.
+Apple Disk Image (`.dmg`) to raw disk image (`.img`) converter for Windows, Linux and macOS, written in C++17.
+
+**Windows** is tested most. **Linux** is tested on Ubuntu. **macOS** builds are included but untested.
 
 ---
 
@@ -21,6 +23,8 @@ This works because the conversion preserves the original disk's GPT partition la
 
 ## Recent changes
 
+- **Fixed: most DMGs could not be converted correctly.** zlib blocks (the usual kind) failed, and ADC, bzip2 and LZFSE blocks gave a wrong image while reporting success. All are now decoded, and a DMG that cannot be decoded exactly stops with an error and leaves no image. Redo any image made with v1.x.
+- **Linux and macOS** builds, with the same drag-and-drop window and command line.
 - **Fixed a critical bug** in the block-copy logic: partition data was being written at the wrong offset in the output file (missing each partition's base sector position), corrupting the GPT layout of every converted image. All conversions before this fix are unusable and should be redone.
 - **Removed the VirtualBox VMDK wrapper** (`-vm` flag / GUI auto-wrap). The tool now does one thing — DMG → raw `.img` — rather than also managing a second virtualization platform's disk format.
 - **Output is now always `.img`**, never `.iso`. A DMG's disk layout is raw GPT, not a CD-ROM filesystem, so labeling it `.iso` was always misleading — see [Why `.img`, not `.iso`](#why-img-not-iso) below.
@@ -82,19 +86,14 @@ Modern macOS installer/recovery DMGs are **raw GPT-partitioned disk images** (AP
 
 ## Supported DMG features
 
-- Block types: **ZLIB**, **RAW**, **ADC**, and zero-fill (**BZIP2** and **LZFSE** are rare in practice and not yet implemented)
+- Block types: **zlib**, **bzip2**, **LZFSE**, **ADC**, **raw** and zero-fill. **LZMA** is not supported: such a DMG stops with an error.
 - Preserves the DMG's original GPT partition layout byte-for-byte, so the output boots the same way the source disk would
-- Uses the Windows native **Compression API** (`cabinet.dll`) — no zlib or third-party libraries
 
 ---
 
 ## Dependencies
 
-None. The exe links only against Windows system DLLs that ship with every Windows 10/11 install:
-
-`cabinet.dll` · `ole32.dll` · `shell32.dll` · `gdi32.dll` · `user32.dll` · `kernel32.dll`
-
-The MSVC C++ runtime is statically linked, so no VC++ Redistributable is needed.
+The program needs nothing installed. The first build downloads [miniz](https://github.com/richgel999/miniz), [bzip2](https://sourceware.org/bzip2/) and [lzfse](https://github.com/lzfse/lzfse) and builds them in; Linux and macOS also get [FLTK](https://www.fltk.org/) for the window. On Windows the MSVC runtime is statically linked.
 
 ---
 
@@ -104,7 +103,7 @@ Most people should build this themselves rather than trust a prebuilt `.exe` fro
 
 ### Requirements
 
-An MSVC toolchain is required (the code uses `compressapi.h` / `cabinet.lib`, which are MSVC/Windows SDK-specific — no MinGW/clang support). You don't need the full Visual Studio IDE, just:
+On Windows an MSVC toolchain is required (for Linux and macOS, see below). You don't need the full Visual Studio IDE, just:
 
 - **An MSVC compiler + Windows SDK** — either [Build Tools for Visual Studio 2022](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) (CLI-only, no IDE, ~2-3GB) or the full Visual Studio 2022 IDE if you already have it
 - **CMake 3.20+** (included with either of the above)
@@ -141,6 +140,15 @@ cmake --build build --config Release
 (Deliberately no `-G` — omitting it lets CMake auto-detect whichever Visual Studio version is actually installed, rather than failing if it doesn't match a hardcoded version string.)
 
 Output: `build\Release\DMG-Converter.exe`
+
+### Linux and macOS
+
+```sh
+sh build_linux.sh    # Linux (on Ubuntu and Debian it installs what is missing)
+sh build_mac.sh      # macOS, untested: needs the Xcode command line tools and CMake
+```
+
+Then run `./DMG-Converter` for the window, or `./DMG-Converter input.dmg` in a terminal.
 
 ---
 

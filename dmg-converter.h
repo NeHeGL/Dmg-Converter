@@ -61,3 +61,6 @@ void convertDmgToIso(const std::string& dmgPath,
 
 // List partitions in a DMG.  Throws std::runtime_error on failure.
 std::vector<Partition> listPartitions(const std::string& dmgPath);
+
+// Command-line mode (cli.cpp); args[0] is the program name.
+int runCli(const std::vector<std::string>& args);

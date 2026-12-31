@@ -9,3 +9,5 @@ build/
 *.img
 *.iso
 .git_disabled/
+build-unix/
+/DMG-Converter

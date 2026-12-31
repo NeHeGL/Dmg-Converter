@@ -8,11 +8,33 @@
 #include <cstring>
 #include <cstdio>
 #include <algorithm>
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <compressapi.h>
-#pragma comment(lib, "cabinet.lib")
+#include <filesystem>
+#include <memory>
+
+#include <miniz.h>          // zlib blocks
+#ifdef _WIN32
+#define NOMINMAX            // bzlib.h pulls in windows.h
+#endif
+#include <bzlib.h>          // bzip2 blocks
+#include <lzfse.h>          // LZFSE blocks
+
+#ifndef _WIN32
+#include <sys/types.h>
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+#endif
+
+// File names arrive as UTF-8 on every system.
+static FILE* openFile(const std::string& path, const char* mode) {
+#ifdef _WIN32
+    std::wstring wmode(mode, mode + strlen(mode));
+    return _wfopen(std::filesystem::u8path(path).c_str(), wmode.c_str());
+#else
+    return fopen(path.c_str(), mode);
+#endif
+}
+struct FileCloser { void operator()(FILE* f) const { if (f) fclose(f); } };
+using File = std::unique_ptr<FILE, FileCloser>;
 
 // ── Big-endian readers ────────────────────────────────────────────────────────
 static uint32_t beU32(const uint8_t* p) {
@@ -207,7 +229,7 @@ static BlkxTable parseBlkx(const std::vector<uint8_t>& data) {
     uint32_t numRuns = beU32(data.data()+200);
     size_t off = 204;
     for (uint32_t i = 0; i < numRuns; ++i) {
-        if (off + 40 > data.size()) break;
+        if (off + 40 > data.size()) throw std::runtime_error("The block table is cut short");
         BlkxRun r{};
         r.type        = beU32(data.data()+off);
         r.comment     = beU32(data.data()+off+4);
@@ -236,8 +258,9 @@ static std::vector<uint8_t> adcDecompress(const uint8_t* src, size_t srcLen) {
         } else if (b & 0x40) {
             // Long run
             int count = (b & 0x3F) + 4;
-            if (i >= srcLen) break;
-            uint32_t offset = ((uint32_t)(b & 0x3F) << 8) | src[i++];
+            if (i + 1 >= srcLen) break;
+            uint32_t offset = ((uint32_t)src[i] << 8) | src[i+1];
+            i += 2;
             int pos = (int)out.size() - (int)offset - 1;
             for (int k = 0; k < count; ++k)
                 out.push_back((pos+k >= 0 && pos+k < (int)out.size()) ? out[pos+k] : 0);
@@ -283,157 +306,148 @@ static BlkxList getBlkxList(FILE* f, int64_t fileSize) {
     return blkx;
 }
 
-// ── ZLIB decompressor (Windows Compression API — no external zlib needed) ─────
-// DMG zlib blocks are raw deflate streams (no zlib header/trailer).
-// COMPRESS_ALGORITHM_MSZIP adds a 2-byte CK header, so we can't use it directly.
-// Instead we use COMPRESS_ALGORITHM_XPRESS_HUFF... actually for raw deflate we
-// need to use zlib. Since cabinet.lib / compressapi only does MSZIP (which wraps
-// deflate with a header), we implement a minimal inflate using the Windows
-// ntdll RtlDecompressBuffer with COMPRESSION_FORMAT_LZNT1... no, that's LZNT1.
-//
-// Best no-dependency approach for raw deflate on Windows: load zlib1.dll from
-// Python's installation (it's always present), or use a bundled miniz.
-// We ship a single-file miniz implementation via miniz.h (see below).
-// For now: use COMPRESS_ALGORITHM_MSZIP by stripping the 2-byte CK header trick:
-// MSZIP = 2-byte 'CK' + raw deflate. We prepend 'CK' and let the API strip it.
-static std::vector<uint8_t> zlibDecompress(const uint8_t* src, size_t srcLen) {
-    // Prepend MSZIP 2-byte magic 'CK' so Windows API can process it
-    std::vector<uint8_t> mszipSrc(srcLen + 2);
-    mszipSrc[0] = 'C'; mszipSrc[1] = 'K';
-    memcpy(mszipSrc.data() + 2, src, srcLen);
+// ── Block decoding ────────────────────────────────────────────────────────────
+// Unpacks one compressed block into exactly out.size() bytes, or throws: a
+// partly decoded block would give an image that looks fine and is not.
+static void decodeBlock(uint32_t type, const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
+    bool ok = false;
+    if (type == BLOCK_ZLIB) {
+        mz_ulong n = (mz_ulong)out.size();
+        ok = mz_uncompress(out.data(), &n, in.data(), (mz_ulong)in.size()) == MZ_OK && n == out.size();
+    } else if (type == BLOCK_BZIP2) {
+        unsigned int n = (unsigned int)out.size();
+        ok = BZ2_bzBuffToBuffDecompress((char*)out.data(), &n, (char*)in.data(),
+                                        (unsigned int)in.size(), 0, 0) == BZ_OK && n == out.size();
+    } else if (type == BLOCK_LZFSE) {
+        // One spare byte tells a full block from one that would not fit.
+        std::vector<uint8_t> room(out.size() + 1);
+        ok = lzfse_decode_buffer(room.data(), room.size(), in.data(), in.size(), nullptr) == out.size();
+        if (ok) std::copy(room.begin(), room.end() - 1, out.begin());
+    } else {
+        std::vector<uint8_t> dec = adcDecompress(in.data(), in.size());
+        ok = dec.size() == out.size();
+        if (ok) out.swap(dec);
+    }
+    if (!ok)
+        throw std::runtime_error("A compressed block is damaged; nothing was converted");
+}
 
-    DECOMPRESSOR_HANDLE hDecomp = nullptr;
-    if (!CreateDecompressor(COMPRESS_ALGORITHM_MSZIP, nullptr, &hDecomp))
-        throw std::runtime_error("CreateDecompressor failed");
-
-    // Get output size
-    SIZE_T outSize = 0;
-    Decompress(hDecomp, mszipSrc.data(), mszipSrc.size(), nullptr, 0, &outSize);
-
-    std::vector<uint8_t> out(outSize ? outSize : srcLen * 8);
-    SIZE_T actual = 0;
-    BOOL ok = Decompress(hDecomp, mszipSrc.data(), mszipSrc.size(),
-                         out.data(), out.size(), &actual);
-    CloseDecompressor(hDecomp);
-
-    if (!ok && actual == 0)
-        throw std::runtime_error("ZLIB (MSZIP) decompression failed");
-    out.resize(actual);
-    return out;
+static std::string hexType(uint32_t type) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "0x%08X", type);
+    return buf;
 }
 
 // ── Public: convertDmgToIso ───────────────────────────────────────────────────
 void convertDmgToIso(const std::string& dmgPath,
                      const std::string& isoPath,
-                     ProgressCb cb) {
+                     ProgressCb         cb) {
     auto report = [&](int pct, const std::string& msg) {
         if (cb) cb(pct, msg);
     };
 
     report(0, "Opening DMG file...");
-    FILE* f = fopen(dmgPath.c_str(), "rb");
+    File f(openFile(dmgPath, "rb"));
     if (!f) throw std::runtime_error("Cannot open DMG file: " + dmgPath);
 
-    _fseeki64(f, 0, SEEK_END);
-    int64_t fileSize = _ftelli64(f);
-    if (fileSize < 512) { fclose(f); throw std::runtime_error("File too small to be a valid DMG"); }
+    _fseeki64(f.get(), 0, SEEK_END);
+    int64_t fileSize = _ftelli64(f.get());
+    if (fileSize < 512) throw std::runtime_error("File too small to be a valid DMG");
 
     report(5, "Searching for UDIF koly block...");
-    BlkxList blkx;
-    try {
-        blkx = getBlkxList(f, fileSize);
-    } catch (...) {
-        fclose(f);
-        throw;
-    }
+    BlkxList blkx = getBlkxList(f.get(), fileSize);
 
-    // Build tables & compute total sectors
+    // Build tables, check that every block can be decoded, and total the sectors
     report(10, "Parsing partition map...");
-    struct TableEntry { std::string name; BlkxTable table; };
-    std::vector<TableEntry> tables;
+    std::vector<BlkxTable> tables;
     uint64_t totalSectors = 0;
-    for (auto& [name, data] : blkx) {
-        try {
-            BlkxTable t = parseBlkx(data);
-            totalSectors = std::max(totalSectors, t.sectorNumber + t.sectorCount);
-            tables.push_back({name, std::move(t)});
-        } catch (...) {}
-    }
-    if (tables.empty()) { fclose(f); throw std::runtime_error("No valid block tables found in DMG"); }
-
-    report(20, "Converting " + std::to_string(totalSectors) + " sectors to ISO...");
-
-    uint64_t isoSize = totalSectors * SECTOR_SIZE;
-    FILE* out = fopen(isoPath.c_str(), "wb");
-    if (!out) { fclose(f); throw std::runtime_error("Cannot create output file: " + isoPath); }
-
-    // Pre-allocate output
-    _fseeki64(out, (int64_t)(isoSize - 1), SEEK_SET);
-    uint8_t zero = 0;
-    fwrite(&zero, 1, 1, out);
-    _fseeki64(out, 0, SEEK_SET);
-
-    // Count total runs for progress
     size_t totalRuns = 0, doneRuns = 0;
-    for (auto& e : tables) totalRuns += e.table.runs.size();
+    for (auto& [name, data] : blkx) {
+        BlkxTable t = parseBlkx(data);
+        for (auto& r : t.runs) {
+            if (r.type != BLOCK_ZERO && r.type != BLOCK_IGNORE && r.type != BLOCK_RAW &&
+                r.type != BLOCK_ZLIB && r.type != BLOCK_ADC && r.type != BLOCK_BZIP2 &&
+                r.type != BLOCK_LZFSE && r.type != BLOCK_TERM && r.type != BLOCK_COMMENT)
+                throw std::runtime_error("This DMG uses a compression that is not supported (block type "
+                                         + hexType(r.type) + ")");
+        }
+        totalSectors = std::max(totalSectors, t.sectorNumber + t.sectorCount);
+        totalRuns += t.runs.size();
+        tables.push_back(std::move(t));
+    }
+    if (tables.empty() || totalSectors == 0)
+        throw std::runtime_error("No valid block tables found in DMG");
 
-    std::vector<uint8_t> compBuf;
+    report(20, "Converting " + std::to_string(totalSectors) + " sectors...");
 
-    for (auto& entry : tables) {
-        for (auto& run : entry.table.runs) {
-            ++doneRuns;
-            if (run.type == BLOCK_TERM || run.type == BLOCK_COMMENT || run.sectorCount == 0)
-                goto next_run;
-            {
-                uint64_t outOff = (entry.table.sectorNumber + run.sectorStart) * SECTOR_SIZE;
+    // Written under a temporary name, so a failed conversion leaves no image behind
+    namespace fs = std::filesystem;
+    const std::string partPath = isoPath + ".part";
+    std::error_code ec;
+    File out(openFile(partPath, "wb"));
+    if (!out) throw std::runtime_error("Cannot create output file: " + isoPath);
 
-                if (run.type == BLOCK_ZERO || run.type == BLOCK_IGNORE) {
-                    // already zeroed
-                } else if (run.type == BLOCK_RAW) {
-                    compBuf.resize((size_t)run.compLength);
-                    _fseeki64(f, (int64_t)run.compOffset, SEEK_SET);
-                    fread(compBuf.data(), 1, compBuf.size(), f);
-                    _fseeki64(out, (int64_t)outOff, SEEK_SET);
-                    fwrite(compBuf.data(), 1, compBuf.size(), out);
-                } else if (run.type == BLOCK_ZLIB) {
-                    compBuf.resize((size_t)run.compLength);
-                    _fseeki64(f, (int64_t)run.compOffset, SEEK_SET);
-                    fread(compBuf.data(), 1, compBuf.size(), f);
-                    auto dec = zlibDecompress(compBuf.data(), compBuf.size());
-                    _fseeki64(out, (int64_t)outOff, SEEK_SET);
-                    fwrite(dec.data(), 1, dec.size(), out);
-                } else if (run.type == BLOCK_ADC) {
-                    compBuf.resize((size_t)run.compLength);
-                    _fseeki64(f, (int64_t)run.compOffset, SEEK_SET);
-                    fread(compBuf.data(), 1, compBuf.size(), f);
-                    auto dec = adcDecompress(compBuf.data(), compBuf.size());
-                    _fseeki64(out, (int64_t)outOff, SEEK_SET);
-                    fwrite(dec.data(), 1, dec.size(), out);
+    try {
+        auto write = [&](uint64_t offset, const std::vector<uint8_t>& bytes) {
+            if (_fseeki64(out.get(), (int64_t)offset, SEEK_SET) != 0 ||
+                fwrite(bytes.data(), 1, bytes.size(), out.get()) != bytes.size())
+                throw std::runtime_error("Cannot write the output file (is the disk full?)");
+        };
+
+        // Pre-allocate output
+        write(totalSectors * SECTOR_SIZE - 1, std::vector<uint8_t>(1, 0));
+
+        std::vector<uint8_t> in, plain;
+        for (auto& table : tables) {
+            for (auto& run : table.runs) {
+                ++doneRuns;
+                if (run.type != BLOCK_TERM && run.type != BLOCK_COMMENT && run.type != BLOCK_ZERO &&
+                    run.type != BLOCK_IGNORE && run.sectorCount != 0) {
+                    // Both sizes come from the file; refuse absurd ones before allocating
+                    const uint64_t LIMIT = 1ull << 30;
+                    if (run.compLength > LIMIT || run.sectorCount > LIMIT / SECTOR_SIZE ||
+                        run.compLength > (uint64_t)fileSize)
+                        throw std::runtime_error("A block in this DMG has an impossible size");
+                    in.resize((size_t)run.compLength);
+                    if (_fseeki64(f.get(), (int64_t)(table.dataOffset + run.compOffset), SEEK_SET) != 0 ||
+                        fread(in.data(), 1, in.size(), f.get()) != in.size())
+                        throw std::runtime_error("The DMG file is cut short");
+
+                    uint64_t outOff = (table.sectorNumber + run.sectorStart) * SECTOR_SIZE;
+                    if (run.type == BLOCK_RAW) {
+                        write(outOff, in);
+                    } else {
+                        plain.assign((size_t)(run.sectorCount * SECTOR_SIZE), 0);
+                        decodeBlock(run.type, in, plain);
+                        write(outOff, plain);
+                    }
                 }
-                // BZIP2 and LZFSE omitted (rare; would require extra libs)
-            }
-            next_run:
-            if (totalRuns > 0) {
-                int pct = 20 + (int)(75 * doneRuns / totalRuns);
-                report(pct, "Converting... (" + std::to_string(doneRuns) + "/" + std::to_string(totalRuns) + " blocks)");
+                if (totalRuns > 0) {
+                    int pct = 20 + (int)(75 * doneRuns / totalRuns);
+                    report(pct, "Converting... (" + std::to_string(doneRuns) + "/" + std::to_string(totalRuns) + " blocks)");
+                }
             }
         }
-    }
 
-    fclose(out);
-    fclose(f);
+        if (fclose(out.release()) != 0)
+            throw std::runtime_error("Cannot write the output file (is the disk full?)");
+        fs::rename(fs::u8path(partPath), fs::u8path(isoPath), ec);
+        if (ec) throw std::runtime_error("Cannot save the output file: " + ec.message());
+    } catch (...) {
+        out.reset();
+        fs::remove(fs::u8path(partPath), ec);
+        throw;
+    }
     report(100, "Conversion complete!");
 }
 
 // ── Public: listPartitions ────────────────────────────────────────────────────
 std::vector<Partition> listPartitions(const std::string& dmgPath) {
-    FILE* f = fopen(dmgPath.c_str(), "rb");
+    File f(openFile(dmgPath, "rb"));
     if (!f) throw std::runtime_error("Cannot open: " + dmgPath);
-    _fseeki64(f, 0, SEEK_END);
-    int64_t sz = _ftelli64(f);
-    BlkxList blkx;
-    try { blkx = getBlkxList(f, sz); } catch (...) { fclose(f); throw; }
-    fclose(f);
+    _fseeki64(f.get(), 0, SEEK_END);
+    int64_t sz = _ftelli64(f.get());
+    BlkxList blkx = getBlkxList(f.get(), sz);
 
     std::vector<Partition> result;
     int idx = 0;
