@@ -1,22 +1,9 @@
 # Dmg Converter
 
-## Easy setup (from the source code)
+## Setup (from the source code)
 
-Download the source (**Code**, then **Download ZIP**) and unzip it. Then:
-
-- **Windows:** double-click `setup.bat`.
-- **Linux and macOS:** run `sh setup.sh`.
-
-A small window offers **Start app**, **Build single program** and **Add shortcuts**. It installs what is needed, and asks before installing Python or other tools.
-The menu itself runs on Python; if you only want to build, you can run the build script directly instead.
-
-**2026 Jeff Molofee (NeHe)**
-
-Apple Disk Image (`.dmg`) to raw disk image (`.img`) converter for Windows, Linux and macOS, written in C++17.
-
-**Windows** is tested most. **Linux** is tested on Ubuntu. **macOS** builds are included but untested.
-
----
+Run `setup.bat` (Windows) or `sh setup.sh` (Linux, macOS). It prepares everything the first time, **builds the .exe** and can start it.
+macOS is untested.
 
 ## Typical use case: installing macOS in a VM
 
@@ -111,61 +98,6 @@ Modern macOS installer/recovery DMGs are **raw GPT-partitioned disk images** (AP
 ## Dependencies
 
 The program needs nothing installed. The first build downloads [miniz](https://github.com/richgel999/miniz), [bzip2](https://sourceware.org/bzip2/), [XZ Utils](https://tukaani.org/xz/) and [lzfse](https://github.com/lzfse/lzfse) and builds them in; Linux and macOS also get [FLTK](https://www.fltk.org/) for the window. On Windows the MSVC runtime is statically linked.
-
----
-
-## Building from source
-
-Most people should build this themselves rather than trust a prebuilt `.exe` from a random repo — that's expected, and it's a two-minute process.
-
-### Requirements
-
-On Windows an MSVC toolchain is required (for Linux and macOS, see below). You don't need the full Visual Studio IDE, just:
-
-- **An MSVC compiler + Windows SDK** — either [Build Tools for Visual Studio 2022](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) (CLI-only, no IDE, ~2-3GB) or the full Visual Studio 2022 IDE if you already have it
-- **CMake 3.20+** (included with either of the above)
-
-Everything below runs from a plain terminal (PowerShell, cmd, or VS Code's integrated terminal) — you never need to open Visual Studio itself.
-
-### Quick build (recommended)
-
-Run **`build_windows.bat`** from the project root:
-
-```bat
-build_windows.bat
-```
-
-It finds your VS/Build Tools installation automatically, configures CMake, builds a Release x64 binary, and copies `DMG-Converter.exe` to the project root.
-
-**If you don't have an MSVC toolchain installed yet**, `build_windows.bat` detects that and offers to install "Build Tools for Visual Studio 2022" for you via `winget` (asks for confirmation first, since it's a multi-GB download). If you'd rather do it yourself first:
-
-```powershell
-winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-Then just run `build_windows.bat` as above.
-
-### Manual build
-
-If you prefer not to use `build_windows.bat` (e.g. you already have a Developer Command Prompt open):
-
-```bat
-cmake -B build -S . -A x64
-cmake --build build --config Release
-```
-
-(Deliberately no `-G` — omitting it lets CMake auto-detect whichever Visual Studio version is actually installed, rather than failing if it doesn't match a hardcoded version string.)
-
-Output: `build\Release\DMG-Converter.exe`
-
-### Linux and macOS
-
-```sh
-sh build_linux.sh    # Linux (on Ubuntu and Debian it installs what is missing)
-sh build_mac.sh      # macOS, untested: needs the Xcode command line tools and CMake
-```
-
-Then run `./DMG-Converter` for the window, or `./DMG-Converter input.dmg` in a terminal.
 
 ---
 
