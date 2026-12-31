@@ -1,5 +1,5 @@
 @echo off
-:: build.bat — Build DMG-Converter (Release, x64)
+:: build_windows.bat — Build DMG-Converter (Release, x64)
 :: Requires: an MSVC toolchain (Visual Studio 2022 or just the Build Tools) with the
 :: C++ workload, plus CMake 3.20+. If neither is found, this script offers to install
 :: "Build Tools for Visual Studio 2022" (CLI-only, no IDE) via winget.

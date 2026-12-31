@@ -113,25 +113,25 @@ Everything below runs from a plain terminal (PowerShell, cmd, or VS Code's integ
 
 ### Quick build (recommended)
 
-Run **`build.bat`** from the project root:
+Run **`build_windows.bat`** from the project root:
 
 ```bat
-build.bat
+build_windows.bat
 ```
 
 It finds your VS/Build Tools installation automatically, configures CMake, builds a Release x64 binary, and copies `DMG-Converter.exe` to the project root.
 
-**If you don't have an MSVC toolchain installed yet**, `build.bat` detects that and offers to install "Build Tools for Visual Studio 2022" for you via `winget` (asks for confirmation first, since it's a multi-GB download). If you'd rather do it yourself first:
+**If you don't have an MSVC toolchain installed yet**, `build_windows.bat` detects that and offers to install "Build Tools for Visual Studio 2022" for you via `winget` (asks for confirmation first, since it's a multi-GB download). If you'd rather do it yourself first:
 
 ```powershell
 winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-Then just run `build.bat` as above.
+Then just run `build_windows.bat` as above.
 
 ### Manual build
 
-If you prefer not to use `build.bat` (e.g. you already have a Developer Command Prompt open):
+If you prefer not to use `build_windows.bat` (e.g. you already have a Developer Command Prompt open):
 
 ```bat
 cmake -B build -S . -A x64
