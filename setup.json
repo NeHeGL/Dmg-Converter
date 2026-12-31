@@ -1,0 +1,32 @@
+{
+  "name": "DMG Converter",
+  "modes": [
+    {
+      "key": "app",
+      "label": "Start app",
+      "program": true
+    }
+  ],
+  "build": {
+    "win": "build_windows.bat",
+    "linux": "build_linux.sh",
+    "mac": "build_mac.sh"
+  },
+  "program": {
+    "win": "DMG-Converter.exe",
+    "unix": "DMG-Converter"
+  },
+  "apt": [
+    "build-essential",
+    "cmake",
+    "libx11-dev",
+    "libxext-dev",
+    "libxft-dev",
+    "libxinerama-dev",
+    "\\",
+    "libxcursor-dev",
+    "libxrender-dev",
+    "libxfixes-dev",
+    "libfontconfig1-dev"
+  ]
+}

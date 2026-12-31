@@ -1,5 +1,15 @@
 # Dmg Converter
 
+## Easy setup (from the source code)
+
+Download the source (**Code**, then **Download ZIP**) and unzip it. Then:
+
+- **Windows:** double-click `setup.bat`.
+- **Linux and macOS:** run `sh setup.sh`.
+
+A small window offers **Start app**, **Build single program** and **Add shortcuts**. It installs what is needed, and asks before installing Python or other tools.
+The menu itself runs on Python; if you only want to build, you can run the build script directly instead.
+
 **2026 Jeff Molofee (NeHe)**
 
 Apple Disk Image (`.dmg`) to raw disk image (`.img`) converter for Windows, Linux and macOS, written in C++17.
