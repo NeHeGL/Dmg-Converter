@@ -21,10 +21,17 @@ This works because the conversion preserves the original disk's GPT partition la
 
 ---
 
-## Recent changes
+## What's New
+
+### v2.0.0
 
 - **Fixed: most DMGs could not be converted correctly.** zlib blocks (the usual kind) failed, and ADC, bzip2, LZFSE and LZMA blocks gave a wrong image while reporting success. All are now decoded, and a DMG that cannot be decoded exactly stops with an error and leaves no image. Redo any image made with v1.x.
-- **Linux and macOS** builds, with the same drag-and-drop window and command line.
+- **Added:** LZMA support (Firefox uses it).
+- **Added:** Linux and macOS builds, with the same drag-and-drop window and command line.
+- **Fixed:** a failed conversion no longer leaves a partial `.img` behind.
+
+### Earlier
+
 - **Fixed a critical bug** in the block-copy logic: partition data was being written at the wrong offset in the output file (missing each partition's base sector position), corrupting the GPT layout of every converted image. All conversions before this fix are unusable and should be redone.
 - **Removed the VirtualBox VMDK wrapper** (`-vm` flag / GUI auto-wrap). The tool now does one thing — DMG → raw `.img` — rather than also managing a second virtualization platform's disk format.
 - **Output is now always `.img`**, never `.iso`. A DMG's disk layout is raw GPT, not a CD-ROM filesystem, so labeling it `.iso` was always misleading — see [Why `.img`, not `.iso`](#why-img-not-iso) below.
